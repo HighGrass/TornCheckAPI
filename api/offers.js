@@ -1,4 +1,4 @@
-// GET /api/offers?min=0&limit=200   header x-tmc-token (ou x-torn-key)
+// GET /api/offers?min=0&limit=50   header x-tmc-token (ou x-torn-key)
 // Devolve só o que o plano do jogador pode ver. O resto vem como "locked" (apenas o score, como no Discord).
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
@@ -45,7 +45,8 @@ module.exports = guard(async (req, res) => {
 
   const q = new URL(req.url, 'http://x').searchParams;
   const min = Math.max(0, Number(q.get('min')) || 0);
-  const cap = Math.min(300, Math.max(1, Math.floor(Number(q.get('limit'))) || 200));
+  // O userscript só precisa de uma shortlist. Limite também aplicado no servidor.
+  const cap = Math.min(50, Math.max(1, Math.floor(Number(q.get('limit'))) || 50));
   const ceil = ceilingOf(acc.plan, meta);
 
   const allowed = offers.filter((o) => o.score < ceil && o.score >= min).sort((a, b) => b.score - a.score || b.net - a.net);

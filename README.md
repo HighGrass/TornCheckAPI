@@ -19,3 +19,11 @@ Nothing else (no balances, subscriptions or payments).
 - `GET /api/me`      header `x-torn-key` (login) or `x-tmc-token` -> plan, expiry, session token (12 h)
 - `GET /api/offers`  header `x-tmc-token` -> offers allowed by the plan + scores of the locked ones
 "# TornCheckAPI" 
+
+
+## Histórico do userscript
+- `GET /api/history?itemId=ID&days=7&price=lowestPrice` devolve até 240 amostras de `market_snapshots`.
+- `days` é limitado a 3–30; métricas aceites: `lowestPrice`, `medianPrice`, `averagePrice`.
+- O endpoint só é chamado ao expandir os detalhes de uma proposta; cache de 5 min por item/período.
+- O índice existente `{ itemId: 1, collectedAt: -1 }` cobre esta consulta.
+- `/api/offers` devolve no máximo 50 propostas.
