@@ -1,0 +1,8 @@
+{
+  "name": "torn-check-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read-only API for the Torn Check userscript",
+  "engines": { "node": ">=20" },
+  "dependencies": { "mongodb": "^6.22.0" }
+}
