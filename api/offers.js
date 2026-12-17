@@ -3,6 +3,7 @@
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
 const { getDb } = require('../lib/mongo');
+const { featuresOf } = require('../lib/plans');
 
 const FEED_TTL_MS = 10000;
 function loadFeed() {
@@ -53,7 +54,7 @@ module.exports = guard(async (req, res) => {
   const locked = offers.filter((o) => o.score >= ceil).map((o) => o.score).sort((a, b) => b - a).slice(0, 20);
 
   send(res, 200, {
-    plan: acc.plan, ceiling: Number.isFinite(ceil) ? ceil : null,
+    plan: acc.plan, features: featuresOf(acc.plan), ceiling: Number.isFinite(ceil) ? ceil : null,
     at: meta.at, stale: Date.now() - meta.at > 10 * 60 * 1000,
     total: allowed.length, offers: allowed.slice(0, cap), locked,
     token: who.token, tokenExp: who.tokenExp,

@@ -3,6 +3,7 @@
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
 const { getDb } = require('../lib/mongo');
+const { featuresOf } = require('../lib/plans');
 
 const DAY = 86400000;
 const TTL_MS = 5 * 60 * 1000;
@@ -22,7 +23,8 @@ module.exports = guard(async (req, res) => {
 
   const q = new URL(req.url, 'http://x').searchParams;
   const itemId = Number(q.get('itemId'));
-  const days = Math.min(30, Math.max(3, Math.floor(Number(q.get('days')) || 7)));
+  const maxDays = Math.max(3, Math.min(30, featuresOf(acc.plan).historyDays)); // o plano define o máximo de dias
+  const days = Math.min(maxDays, Math.max(3, Math.floor(Number(q.get('days')) || 7)));
   const price = q.get('price') || 'lowestPrice';
   if (!Number.isSafeInteger(itemId) || itemId <= 0) throw httpErr(400, 'bad_item', 'A valid itemId is required.');
   if (!Object.prototype.hasOwnProperty.call(FIELDS, price)) throw httpErr(400, 'bad_price', 'Unsupported price metric.');
@@ -46,7 +48,7 @@ module.exports = guard(async (req, res) => {
   }
 
   send(res, 200, {
-    itemId, days, price,
+    itemId, days, maxDays, price,
     samples: rows.length,
     rows,
     token: who.token, tokenExp: who.tokenExp,

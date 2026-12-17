@@ -3,10 +3,12 @@
 //   cheapest  as 5 listagens mais baratas AGORA (Item Market + Bazaars, já misturadas)
 //   stock     unidades visíveis no Item Market (as 15 mais baratas que o bot recolhe)
 //   sales     estimativa de vendas dos últimos 7 dias (unidades que saíram do Item Market, ver o bot)
+// O conteúdo devolvido depende do plano (lib/plans.js): o corte é feito AQUI, no servidor.
 // Lê só market_latest e market_sales (o utilizador Atlas precisa de "read" nestas duas coleções).
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
 const { getDb } = require('../lib/mongo');
+const { featuresOf, planOf, lockedFor, SALES_RANK } = require('../lib/plans');
 
 const DAY = 86400000;
 const TTL_MS = 30 * 1000;
@@ -15,6 +17,19 @@ const SALES_DAYS = 7;
 const MARKET_WINDOW = 15;               // o bot pede 15 listagens ao Item Market
 const BAZ_MAX_AGE_MS = 60 * 60 * 1000;  // bazaars mais velhos que isto já não são fiáveis
 const BAZ_MIN_RATIO = 0.25, BAZ_MAX_RATIO = 3; // mesmos limites do bot (descarta erros de digitação)
+
+const SALES_DOS = [1, 3, 10, 30];  // dias que o stock visível demora a esgotar: <=1 muito rápido, <=3 rápido, <=10 normal, <=30 lento, resto quase parado
+const SALES_LABELS = [['hi', 'Sells very fast'], ['hi', 'Sells fast'], ['mid', 'Sells steadily'], ['lo', 'Sells slowly']];
+const SALES_EARLY_H = 12;          // com menos horas observadas a estimativa é preliminar
+
+function salesLevel(perDay, units, obsH, stockUnits) {
+  const early = !(obsH >= SALES_EARLY_H);
+  if (perDay == null) return { k: 'none', t: 'Collecting data', early: true, dos: null };
+  if (!(units > 0)) return early ? { k: 'none', t: 'No sales seen yet', early, dos: null } : { k: 'lo', t: 'Not selling', early, dos: null };
+  const dos = stockUnits / perDay, i = SALES_DOS.findIndex((x) => dos <= x);
+  const l = i >= 0 ? SALES_LABELS[i] : ['lo', 'Barely sells'];
+  return { k: l[0], t: l[1], early, dos: Math.round(dos * 100) / 100 };
+}
 
 const cache = () => global.__tmcItem || (global.__tmcItem = new Map());
 const median = (nums) => {
@@ -65,16 +80,39 @@ async function build(itemId) {
   }
   const obsH = obsMs / 3600000;
 
+  const stockUnits = marketList.reduce((n, l) => n + l.qty, 0);
+  const perDay = obsH >= 1 ? Math.round((units / obsH) * 24 * 10) / 10 : null; // ritmo médio por dia, sobre as horas realmente observadas
+  const level = salesLevel(perDay, units, obsH, stockUnits);
+
   return {
     itemId, name: m.name, avg: Number(m.avg) || 0,
     marketAt: m.at, bazAt: baz ? baz.at : null,
     cheapest,
-    stock: { units: marketList.reduce((n, l) => n + l.qty, 0), listings: marketList.length, capped: marketList.length >= MARKET_WINDOW },
-    sales: {
-      days, units, obsH: Math.round(obsH * 10) / 10,
-      perDay: obsH >= 1 ? Math.round((units / obsH) * 24 * 10) / 10 : null, // ritmo médio por dia, sobre as horas realmente observadas
-    },
+    stock: { units: stockUnits, listings: marketList.length, capped: marketList.length >= MARKET_WINDOW },
+    sales: { days, units, obsH: Math.round(obsH * 10) / 10, perDay, level: { k: level.k, t: level.t, early: level.early }, stockDays: level.dos },
   };
+}
+
+/** Corta a resposta ao que o plano pode ver. O que não sai daqui nunca chega ao utilizador. */
+function shape(d, plan) {
+  const f = featuresOf(plan);
+  const cheapest = d.cheapest.slice(0, f.cheapest).map((r) => {
+    const o = { price: r.price, qty: r.qty, source: r.source, at: r.at };
+    if (f.sellers && r.who) o.who = r.who;
+    if (f.links && r.link) o.link = r.link;
+    return o;
+  });
+  const rank = SALES_RANK[f.sales];
+  const sales = { level: d.sales.level };
+  if (rank >= SALES_RANK.numbers) Object.assign(sales, { perDay: d.sales.perDay, units: d.sales.units, obsH: d.sales.obsH, stockDays: d.sales.stockDays });
+  if (rank >= SALES_RANK.full) sales.days = d.sales.days;
+  const out = {
+    itemId: d.itemId, name: d.name, avg: d.avg, marketAt: d.marketAt, bazAt: d.bazAt,
+    cheapest, sales,
+    access: { plan: planOf(plan), shown: cheapest.length, total: d.cheapest.length, locked: lockedFor(plan, d.cheapest.length) },
+  };
+  if (rank >= SALES_RANK.numbers) out.stock = d.stock;
+  return out;
 }
 
 module.exports = guard(async (req, res) => {
@@ -99,5 +137,5 @@ module.exports = guard(async (req, res) => {
   }
   if (!data) throw httpErr(404, 'item_not_found', 'No market data for this item yet.');
 
-  send(res, 200, { ...data, token: who.token, tokenExp: who.tokenExp });
+  send(res, 200, { ...shape(data, acc.plan), token: who.token, tokenExp: who.tokenExp });
 });
