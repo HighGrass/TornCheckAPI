@@ -1,0 +1,21 @@
+# Torn Check API (read-only)
+
+Two GET endpoints for the Torn Check userscript. Needs the bot patch (it publishes `userscript_*` collections).
+
+## Deploy (Vercel Hobby, free)
+1. Push this folder to a new (private) GitHub repo. Import it at vercel.com -> Add New -> Project -> Deploy.
+2. Settings -> Environment Variables:
+   - `MONGODB_URI`  connection string of a READ-ONLY Atlas user
+   - `MONGODB_DB`   the bot's database name (the bot's `MONGODB_DB`, default `torn_market`)
+   - `SESSION_SECRET`  32+ random characters (e.g. `openssl rand -base64 48`)
+3. Redeploy. Test: `https://<project>.vercel.app/api/offers` must answer `{"error":"missing_credentials"...}` (401).
+4. Put `https://<project>.vercel.app/api` in `API_BASE` at the top of `torn-check.user.js`.
+
+## Atlas user (Database Access -> Edit -> Specific Privileges)
+`read` on exactly these collections of your database: `userscript_offers`, `userscript_meta`, `userscript_access`.
+Nothing else (no balances, subscriptions or payments).
+
+## Endpoints
+- `GET /api/me`      header `x-torn-key` (login) or `x-tmc-token` -> plan, expiry, session token (12 h)
+- `GET /api/offers`  header `x-tmc-token` -> offers allowed by the plan + scores of the locked ones
+"# TornCheckAPI" 
