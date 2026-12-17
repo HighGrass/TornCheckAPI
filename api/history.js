@@ -23,7 +23,9 @@ module.exports = guard(async (req, res) => {
 
   const q = new URL(req.url, 'http://x').searchParams;
   const itemId = Number(q.get('itemId'));
-  const maxDays = Math.max(3, Math.min(30, featuresOf(acc.plan).historyDays)); // o plano define o máximo de dias
+  const planDays = Math.min(30, featuresOf(acc.plan).historyDays);
+  if (planDays < 3) throw httpErr(403, 'plan_required', 'Price history needs the Economy or Prime plan.');
+  const maxDays = planDays; // o plano define o máximo de dias
   const days = Math.min(maxDays, Math.max(3, Math.floor(Number(q.get('days')) || 7)));
   const price = q.get('price') || 'lowestPrice';
   if (!Number.isSafeInteger(itemId) || itemId <= 0) throw httpErr(400, 'bad_item', 'A valid itemId is required.');

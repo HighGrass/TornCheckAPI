@@ -1,0 +1,63 @@
+diff --git a/README.md b/README.md
+index da00a97..743c205 100644
+--- a/README.md
++++ b/README.md
+@@ -27,3 +27,7 @@ Nothing else (no balances, subscriptions or payments).
+ - O endpoint só é chamado ao expandir os detalhes de uma proposta; cache de 5 min por item/período.
+ - O índice existente `{ itemId: 1, collectedAt: -1 }` cobre esta consulta.
+ - `/api/offers` devolve no máximo 50 propostas.
++
++
++## Planos
++Tudo se define em `lib/plans.js`: Free sem histórico, alertas só em Economy/Prime, atualização mínima 90 s (Prime 45 s), histórico Economy 14 d / Prime 30 d.
+diff --git a/api/history.js b/api/history.js
+index fdd01be..0d8fee8 100644
+--- a/api/history.js
++++ b/api/history.js
+@@ -23,7 +23,9 @@ module.exports = guard(async (req, res) => {
+ 
+   const q = new URL(req.url, 'http://x').searchParams;
+   const itemId = Number(q.get('itemId'));
+-  const maxDays = Math.max(3, Math.min(30, featuresOf(acc.plan).historyDays)); // o plano define o máximo de dias
++  const planDays = Math.min(30, featuresOf(acc.plan).historyDays);
++  if (planDays < 3) throw httpErr(403, 'plan_required', 'Price history needs the Economy or Prime plan.');
++  const maxDays = planDays; // o plano define o máximo de dias
+   const days = Math.min(maxDays, Math.max(3, Math.floor(Number(q.get('days')) || 7)));
+   const price = q.get('price') || 'lowestPrice';
+   if (!Number.isSafeInteger(itemId) || itemId <= 0) throw httpErr(400, 'bad_item', 'A valid itemId is required.');
+diff --git a/lib/plans.js b/lib/plans.js
+index 90e6677..d372678 100644
+--- a/lib/plans.js
++++ b/lib/plans.js
+@@ -3,14 +3,16 @@
+ //   sellers      mostra o nome do vendedor dos bazaars
+ //   links        mostra o link direto para a listagem
+ //   sales        'label' = só a etiqueta (ex.: "Sells fast") · 'numbers' = + unidades/dia, stock, totais · 'full' = + gráfico dos 7 dias
+-//   historyDays  máximo de dias no histórico de preços (3–30)
++//   historyDays  máximo de dias no histórico de preços (0 = sem histórico)
++//   watch        alertas (watch mode) permitidos
++//   minRefreshS  intervalo mínimo (segundos) entre atualizações
+ const ORDER = ['free', 'economy', 'prime'];
+ const SALES_RANK = { label: 0, numbers: 1, full: 2 };
+ 
+ const FEATURES = {
+-  free:    { cheapest: 2, sellers: false, links: false, sales: 'label',   historyDays: 7 },
+-  economy: { cheapest: 5, sellers: false, links: true,  sales: 'numbers', historyDays: 14 },
+-  prime:   { cheapest: 5, sellers: true,  links: true,  sales: 'full',    historyDays: 30 },
++  free:    { cheapest: 2, sellers: false, links: false, sales: 'label',   historyDays: 0,  watch: false, minRefreshS: 90 },
++  economy: { cheapest: 5, sellers: false, links: true,  sales: 'numbers', historyDays: 14, watch: true,  minRefreshS: 90 },
++  prime:   { cheapest: 5, sellers: true,  links: true,  sales: 'full',    historyDays: 30, watch: true,  minRefreshS: 45 },
+ };
+ 
+ // Plano desconhecido = free (nunca dá mais do que o mínimo).
+@@ -27,6 +29,10 @@ function lockedFor(plan, total) {
+   if (!f.links) add('Direct links', (x) => x.links);
+   if (SALES_RANK[f.sales] < SALES_RANK.numbers) add('Sales numbers', (x) => SALES_RANK[x.sales] >= SALES_RANK.numbers);
+   if (SALES_RANK[f.sales] < SALES_RANK.full) add('Daily sales chart', (x) => SALES_RANK[x.sales] >= SALES_RANK.full);
++  if (!f.historyDays) add('Price history', (x) => x.historyDays > 0);
++  else if (f.historyDays < 30) add('History up to 30 days', (x) => x.historyDays >= 30);
++  if (!f.watch) add('Watch mode alerts', (x) => x.watch);
++  if (f.minRefreshS > 45) add('Faster refresh (45s)', (x) => x.minRefreshS <= 45);
+   return out;
+ }
+ 

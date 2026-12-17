@@ -27,3 +27,7 @@ Nothing else (no balances, subscriptions or payments).
 - O endpoint só é chamado ao expandir os detalhes de uma proposta; cache de 5 min por item/período.
 - O índice existente `{ itemId: 1, collectedAt: -1 }` cobre esta consulta.
 - `/api/offers` devolve no máximo 50 propostas.
+
+
+## Planos
+Tudo se define em `lib/plans.js`: Free sem histórico, alertas só em Economy/Prime, atualização mínima 90 s (Prime 45 s), histórico Economy 14 d / Prime 30 d.
