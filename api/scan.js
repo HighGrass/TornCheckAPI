@@ -1,5 +1,6 @@
 // GET /api/scan   header x-tmc-token (ou x-torn-key)
-// O scan pessoal do jogador (bot "Torn Scan"): só Prime, e só o documento do PRÓPRIO jogador (_id = tornId do token).
+// O scan pessoal do jogador (bot "Torn Scan"): só o documento do PRÓPRIO jogador (_id = tornId do token).
+// Já não exige Prime: o documento só existe enquanto há um scan aberto, e o bot só abre scans a quem tem Scan Machines.
 // { active: false } se não há sessão aberta. Formato das ofertas igual ao de /api/offers.
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
@@ -10,7 +11,6 @@ module.exports = guard(async (req, res) => {
   limit(who.tornId, 30);
   const acc = await accessOf(who.tornId);
   if (!acc) throw httpErr(403, 'not_linked', 'Link your Torn ID in the Discord server with /link first.');
-  if (acc.plan !== 'prime') throw httpErr(403, 'prime_only', 'My scan is only for Prime members.');
 
   // _id vem do token assinado, nunca de um parâmetro do pedido: ninguém lê o scan de outro jogador.
   const doc = await (await getScanDb()).collection('scan_results').findOne({ _id: who.tornId });
