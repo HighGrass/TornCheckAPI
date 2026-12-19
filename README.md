@@ -31,3 +31,16 @@ Nothing else (no balances, subscriptions or payments).
 
 ## Planos
 Tudo se define em `lib/plans.js`: Free sem histórico, alertas só em Economy/Prime, atualização mínima 90 s (Prime 45 s), histórico Economy 14 d / Prime 30 d.
+
+## `GET /api/scan` (Prime) — personal scan
+
+Returns the personal scan of the player in the token (written by the **Torn Scan** bot). Prime only (`403 prime_only` otherwise).
+`{ active: false }` when the player has no open scan channel; otherwise `{ active: true, at, idleEndsAt, stale, total, offers: [...] }`
+with the same offer format as `/api/offers`, scored with the player's own weights.
+
+Extra environment variables (Vercel):
+
+- `SCAN_MONGODB_URI` connection string of a **read-only** Atlas user on the scan bot's database
+- `SCAN_MONGODB_DB` the scan bot's database name (its `MONGODB_DB`, default `torn_scan`)
+
+The user only needs `read` on `scan_results`. The API never writes. The player is always taken from the signed token, never from the request.
