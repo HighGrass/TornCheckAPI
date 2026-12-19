@@ -38,9 +38,10 @@ Returns the personal scan of the player in the token (written by the **Torn Scan
 `{ active: false }` when the player has no open scan channel; otherwise `{ active: true, at, idleEndsAt, stale, total, offers: [...] }`
 with the same offer format as `/api/offers`, scored with the player's own weights.
 
-Extra environment variables (Vercel):
+Database: by default `/api/scan` reads `scan_results` from the **same database** as the rest of the API (`MONGODB_URI` / `MONGODB_DB`),
+so no extra variables are needed. Only if the scan bot uses a **separate** database, set BOTH (Vercel):
 
 - `SCAN_MONGODB_URI` connection string of a **read-only** Atlas user on the scan bot's database
-- `SCAN_MONGODB_DB` the scan bot's database name (its `MONGODB_DB`, default `torn_scan`)
+- `SCAN_MONGODB_DB` the scan bot's database name
 
-The user only needs `read` on `scan_results`. The API never writes. The player is always taken from the signed token, never from the request.
+The Atlas user used by the API needs `read` on `scan_results` (in the shared database, add that collection if its privileges are per collection). The API never writes. The player is always taken from the signed token, never from the request.
