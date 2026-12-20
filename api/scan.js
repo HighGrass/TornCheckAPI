@@ -17,15 +17,25 @@ module.exports = guard(async (req, res) => {
   const base = { plan: acc.plan, token: who.token, tokenExp: who.tokenExp };
   if (!doc || (doc.expireAt && new Date(doc.expireAt).getTime() <= Date.now())) return send(res, 200, { ...base, active: false });
 
+  // Optional filters (all are applied to this player's own results only):
+  //   ?kind=quality|market   ?rarity=yellow|orange|red   ?source=Market|Bazaar|Auction
+  const q = new URL(req.url, 'http://x').searchParams;
+  const kind = q.get('kind'), rarity = (q.get('rarity') || '').toLowerCase(), source = (q.get('source') || '').toLowerCase();
+
   const offers = [];
   for (const d of doc.items || []) {
     for (const o of d.offers || []) {
       offers.push({ id: d._id, name: d.name, at: d.at, avg: d.avg, trend7: d.trend7 == null ? null : d.trend7, stability: d.stability == null ? null : d.stability, ...o });
     }
   }
-  offers.sort((a, b) => b.score - a.score || b.net - a.net);
+  // Quality offers have no net profit (informative score only): treat a missing net as 0 so sorting never breaks.
+  const isQuality = (o) => o.kind === 'quality';
+  const shown = offers.filter((o) => (!kind || (kind === 'quality' ? isQuality(o) : !isQuality(o)))
+    && (!rarity || o.rarity === rarity) && (!source || String(o.source || '').toLowerCase() === source));
+  shown.sort((a, b) => b.score - a.score || (b.net || 0) - (a.net || 0));
   send(res, 200, {
     ...base, active: true, at: doc.at, idleEndsAt: doc.idleEndsAt || null,
-    stale: Date.now() - doc.at > 10 * 60 * 1000, total: offers.length, offers: offers.slice(0, 25),
+    stale: Date.now() - doc.at > 10 * 60 * 1000, total: shown.length, offers: shown.slice(0, 25),
+    counts: { quality: offers.filter(isQuality).length, auction: offers.filter((o) => o.source === 'Auction').length },   // for the userscript tabs (unfiltered)
   });
 });

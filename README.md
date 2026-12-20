@@ -45,3 +45,12 @@ so no extra variables are needed. Only if the scan bot uses a **separate** datab
 - `SCAN_MONGODB_DB` the scan bot's database name
 
 The Atlas user used by the API needs `read` on `scan_results` (in the shared database, add that collection if its privileges are per collection). The API never writes. The player is always taken from the signed token, never from the request.
+
+
+### Quality offers and Auction House in `/api/scan`
+
+Offers written by the scan bot's quality searches have `kind: 'quality'` and extra fields: `rarity` (`yellow|orange|red`), `uid`, `quality`, `dmg`, `acc`, `arm`,
+`bonuses: [{ title, value }]`, `ref` and `refSource` (`history|live`), `discount`, `qualPct`, and for auctions `source: 'Auction'`, `ends` (ms), `bids`. They have no
+`net`/`roi` (their score is informative). Optional filters: `?kind=quality|market`, `?rarity=orange`, `?source=Auction`. The response also has
+`counts: { quality, auction }` (unfiltered). An offer disappears from the response as soon as the bot stops publishing it (listing sold or auction ended).
+No new environment variables or Atlas privileges are needed.
