@@ -4,6 +4,7 @@
 // { active: false } se não há sessão aberta. Formato das ofertas igual ao de /api/offers.
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
+const { versionField } = require('../lib/version');
 const { getScanDb } = require('../lib/scanDb');
 
 module.exports = guard(async (req, res) => {
@@ -14,7 +15,7 @@ module.exports = guard(async (req, res) => {
 
   // _id vem do token assinado, nunca de um parâmetro do pedido: ninguém lê o scan de outro jogador.
   const doc = await (await getScanDb()).collection('scan_results').findOne({ _id: who.tornId });
-  const base = { plan: acc.plan, token: who.token, tokenExp: who.tokenExp };
+  const base = { plan: acc.plan, token: who.token, tokenExp: who.tokenExp, ...(await versionField()) };
   if (!doc || (doc.expireAt && new Date(doc.expireAt).getTime() <= Date.now())) return send(res, 200, { ...base, active: false });
 
   // Optional filters (all are applied to this player's own results only):
