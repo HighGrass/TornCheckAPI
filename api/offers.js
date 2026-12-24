@@ -2,6 +2,7 @@
 // Devolve só o que o plano do jogador pode ver. O resto vem como "locked" (apenas o score, como no Discord).
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
+const { versionField } = require('../lib/version');
 const { getDb } = require('../lib/mongo');
 const { featuresOf } = require('../lib/plans');
 
@@ -58,5 +59,6 @@ module.exports = guard(async (req, res) => {
     at: meta.at, stale: Date.now() - meta.at > 10 * 60 * 1000,
     total: allowed.length, offers: allowed.slice(0, cap), locked,
     token: who.token, tokenExp: who.tokenExp,
+    ...(await versionField()),
   });
 });

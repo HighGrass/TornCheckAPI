@@ -1,6 +1,7 @@
 // GET /api/me   header x-torn-key (login) ou x-tmc-token (renovar o plano)
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
+const { versionField } = require('../lib/version');
 
 module.exports = guard(async (req, res) => {
   const who = await authenticate(req);
@@ -11,5 +12,6 @@ module.exports = guard(async (req, res) => {
     tornId: who.tornId, name: who.name, plan: acc.plan,
     expiresAt: acc.exp ? new Date(acc.exp).getTime() : null,
     token: who.token, tokenExp: who.tokenExp,
+    ...(await versionField()),
   });
 });
