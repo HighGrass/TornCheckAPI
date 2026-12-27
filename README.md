@@ -1,4 +1,4 @@
-# Torn Check API (read-only)
+# Torn Check API
 
 Two GET endpoints for the Torn Check userscript. Needs the bot patch (it publishes `userscript_*` collections).
 
@@ -44,7 +44,7 @@ so no extra variables are needed. Only if the scan bot uses a **separate** datab
 - `SCAN_MONGODB_URI` connection string of a **read-only** Atlas user on the scan bot's database
 - `SCAN_MONGODB_DB` the scan bot's database name
 
-The Atlas user used by the API needs `read` on `scan_results` (in the shared database, add that collection if its privileges are per collection). The API never writes. The player is always taken from the signed token, never from the request.
+The Atlas user used by the API needs `read` on `scan_results` (in the shared database, add that collection if its privileges are per collection). The only thing the API writes is the player's open/stop request (see below). The player is always taken from the signed token, never from the request.
 
 
 ### Quality offers and Auction House in `/api/scan`
@@ -54,3 +54,14 @@ Offers written by the scan bot's quality searches have `kind: 'quality'` and ext
 `net`/`roi` (their score is informative). Optional filters: `?kind=quality|market`, `?rarity=orange`, `?source=Auction`. The response also has
 `counts: { quality, auction }` (unfiltered). An offer disappears from the response as soon as the bot stops publishing it (listing sold or auction ended).
 No new environment variables or Atlas privileges are needed.
+
+## `POST /api/scan?action=open|stop` — start and stop the scan from the app
+
+Same headers as `GET`. Answers `202 { request }`. The **Torn Scan** bot runs the request with the same code as `/scan`
+(same machine, link and API key checks, same private channel). Then `GET /api/scan` returns `open` (true/false) and
+`request: { action, status: 'pending'|'processing'|'done', ok, code, message, url }`.
+
+Atlas privileges to add for the API user, on the scan bot's database:
+
+- `scan_commands`: `find`, `insert`, `update`
+- `scan_sessions`: `find`
