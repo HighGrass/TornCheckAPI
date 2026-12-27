@@ -65,3 +65,11 @@ Atlas privileges to add for the API user, on the scan bot's database:
 
 - `scan_commands`: `find`, `insert`, `update`
 - `scan_sessions`: `find`
+
+## `GET /api/account` and `POST /api/order?item=plan:economy|plan:prime`
+
+`/account` returns the caller's balance, plan, Scan Machine and last 10 movements. It needs **read** access to
+`balance_profiles`, `balance_ledger` and `scan_machines`.
+
+`/order` only records a pending order in `app_orders`; the main bot confirms it by Discord DM and charges.
+It needs **find, insert and update** on `app_orders`, and `ORDERS_ENABLED=1` (set it only after the bot is updated).
