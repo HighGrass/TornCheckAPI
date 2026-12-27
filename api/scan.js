@@ -16,8 +16,8 @@ module.exports = guard(async (req, res) => {
   if (!acc) throw httpErr(403, 'not_linked', 'Link your Torn ID in the Discord server with /link first.');
 
   if (req.method === 'POST') {
-    const action = new URL(req.url, 'http://x').searchParams.get('action');
-    const request = await control.send(who.tornId, action);
+    const sp = new URL(req.url, 'http://x').searchParams;
+    const request = await control.send(who.tornId, sp.get('action'), sp.get('p'));
     return send(res, 202, { token: who.token, tokenExp: who.tokenExp, request });
   }
 
