@@ -3,15 +3,18 @@ const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
 const { getDb } = require('../lib/mongo');
 
-// Same rules as the scan bot: Prime includes level 1; old documents count slots (1 -> 1, 2-3 -> 2, 4+ -> 3).
+// Same rules as the main bot (src/machines/rules.js). Old documents count slots (1 -> 1, 2-3 -> 2, 4+ -> 3; Prime counts as one).
 function machineOf(doc, prime, now) {
   let level = 0, exp = null;
-  if (doc && doc.level && doc.expiresAt > now) { level = doc.level; exp = doc.expiresAt; }
-  else if (doc && !doc.level) {
-    const active = (doc.slots || []).filter((s) => s && s.expiresAt > now);
-    const n = active.length ? active.length + (prime ? 1 : 0) : 0;
-    level = n >= 4 ? 3 : n >= 2 ? 2 : n;
-    if (active.length) exp = new Date(Math.min(...active.map((s) => +s.expiresAt)));
+  if (doc && doc.level) {
+    if (doc.expiresAt > now) { level = doc.level; exp = doc.expiresAt; }
+  } else if (doc) {
+    const ends = (doc.slots || []).filter((s) => s && s.expiresAt > now).map((s) => s.expiresAt).sort((a, b) => b - a);
+    const bonus = prime ? 1 : 0, n = ends.length + bonus;
+    if (ends.length) {
+      level = n >= 4 ? 3 : n >= 2 ? 2 : 1;
+      exp = ends[[0, 1, 2, 4][level] - bonus - 1];
+    }
   }
   if (prime && !level) level = 1;
   return { level, expiresAt: exp ? +exp : null };

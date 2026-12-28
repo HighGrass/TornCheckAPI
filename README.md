@@ -66,7 +66,7 @@ Atlas privileges to add for the API user, on the scan bot's database:
 - `scan_commands`: `find`, `insert`, `update`
 - `scan_sessions`: `find`
 
-## `GET /api/account` and `POST /api/order?item=plan:economy|plan:prime`
+## `GET /api/account` and `GET|POST /api/order` (items `plan:economy|prime`, `machine:1|2|3`)
 
 `/account` returns the caller's balance, plan, Scan Machine and last 10 movements. It needs **read** access to
 `balance_profiles`, `balance_ledger` and `scan_machines`.
