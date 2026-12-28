@@ -66,7 +66,10 @@ async function build(itemId) {
       at: l.seen ? Math.round(l.seen * 1000) : baz.at, link: l.link || null,
     })) : [];
 
-  const cheapest = marketList.concat(bazList).sort((a, b) => a.price - b.price || b.qty - a.qty).slice(0, TOP);
+  const all = marketList.concat(bazList).sort((a, b) => a.price - b.price || b.qty - a.qty);
+  const cheapest = all.slice(0, TOP);
+  // Stock por preço para o gráfico: [preço, unidades, 1 se Bazaar]. Sem vendedores nem links.
+  const book = all.slice(0, 60).map((l) => [l.price, l.qty, l.source === 'Bazaar' ? 1 : 0]);
 
   // Vendas: um documento por dia (UTC). Os dias sem recolha ficam a 0 horas observadas.
   const byDay = new Map(sales.map((s) => [dayKey(new Date(s.day).getTime()), s]));
@@ -87,7 +90,7 @@ async function build(itemId) {
   return {
     itemId, name: m.name, avg: Number(m.avg) || 0,
     marketAt: m.at, bazAt: baz ? baz.at : null,
-    cheapest,
+    cheapest, book,
     stock: { units: stockUnits, listings: marketList.length, capped: marketList.length >= MARKET_WINDOW },
     sales: { days, units, obsH: Math.round(obsH * 10) / 10, perDay, level: { k: level.k, t: level.t, early: level.early }, stockDays: level.dos },
   };
@@ -112,6 +115,7 @@ function shape(d, plan) {
     access: { plan: planOf(plan), shown: cheapest.length, total: d.cheapest.length, locked: lockedFor(plan, d.cheapest.length) },
   };
   if (rank >= SALES_RANK.numbers) out.stock = d.stock;
+  if (f.cheapest >= TOP) out.book = d.book; // Economy e Prime
   return out;
 }
 
