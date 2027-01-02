@@ -84,3 +84,10 @@ Atlas privileges to add for the API user:
 
 - `invite_stats`, `invites`, `invite_links`, `balance_profiles`, `app_streaks`: `find`
 - `app_invites`: `find`, `insert`, `update`
+
+### Missões
+
+`GET /api/rewards` também devolve `missions`; `POST ?do=mission&id=...` pede o prémio ao bot.
+`POST ?do=sales` com o header `x-torn-key` lê o log de vendas da semana (a key não é guardada).
+
+Permissões Atlas a juntar: `app_missions` e `balance_ledger`: `find`; `app_sales`: `find`, `insert`, `update`.
