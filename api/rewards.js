@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, identify, accessOf, limit } = require('../lib/auth');
+const game = require('../lib/game');
 const { readSales } = require('../lib/sales');
 const { getDb } = require('../lib/mongo');
 
@@ -74,6 +75,10 @@ module.exports = guard(async (req, res) => {
     }
     if (action === 'mission' && !/^[a-z_]{1,30}$/.test(mission)) throw httpErr(400, 'bad_action', 'Unknown action.');
     if (!ACTIONS.includes(action)) throw httpErr(400, 'bad_action', 'Unknown action.');
+    if (action === 'checkin') {
+      const p = await game.puzzle();   // sem dados para um desafio, o check-in não fica bloqueado
+      if (p && !game.check(p, params.get('a'))?.passed) throw httpErr(403, 'game_required', 'Finish today\u2019s game first. If you do not see it, update the userscript.');
+    }
     const cur = await requests.findOne({ _id: who.tornId });
     if (cur && cur.status !== 'done' && Date.now() - new Date(cur.createdAt).getTime() < BUSY_MS) {
       if (cur.action !== action || (cur.mission || '') !== mission) throw httpErr(409, 'busy', 'Another request is still running. Try again in a few seconds.');
