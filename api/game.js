@@ -38,7 +38,14 @@ module.exports = guard(async (req, res) => {
   let l = await lessons.findOne({ _id: who.tornId, day }), result = null;
 
   if (req.method === 'POST' && params.get('do') === 'start') {
-    const qs = game.lesson(await game.market(db).then((items) => (items.length >= game.MIN_ITEMS ? items : [])), params.get('book') === '1');
+    let items;
+    try { items = await game.market(db); } catch (e) {
+      if (e.status) throw e;
+      // Só o tipo do erro sai para o ecrã; o detalhe fica no log da Vercel.
+      console.error('[game] market:', e);
+      throw httpErr(503, 'market_error', `Lesson data failed (${e.codeName || e.name}). Try again.`);
+    }
+    const qs = game.lesson(items.length >= game.MIN_ITEMS ? items : [], params.get('book') === '1');
     if (!qs) throw httpErr(503, 'no_data', 'Today\u2019s lesson is not ready yet.');
     l = { day, id: crypto.randomBytes(8).toString('hex'), qs, i: 0, lives: 3, good: 0 };
     await lessons.updateOne({ _id: who.tornId }, { $set: l }, { upsert: true });
