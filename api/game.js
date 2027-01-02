@@ -8,17 +8,20 @@ const { authenticate, accessOf, limit } = require('../lib/auth');
 const { getDb } = require('../lib/mongo');
 const game = require('../lib/game');
 
+const START_MS = 9000;
+
 async function ranking(db, me, day) {
   const since = game.dayOf(Date.parse(day) - 6 * 86400000);
   const rows = await db.collection('app_scores').aggregate([
     { $match: { day: { $gte: since } } },
     { $group: { _id: '$tornId', name: { $last: '$name' }, week: { $sum: '$score' }, today: { $sum: { $cond: [{ $eq: ['$day', day] }, '$score', 0] } }, played: { $max: { $eq: ['$day', day] } } } },
   ]).toArray();
-  const all = [...rows.map((r) => ({ name: r.name || `Player ${r._id}`, today: r.played ? r.today : null, week: r.week, me: r._id === me })), ...game.bots(day)]
+  const all = [...rows.map((r) => ({ name: r.name || `Player ${r._id}`, today: r.played ? r.today : null, week: r.week, me: r._id === me }))]
     .sort((a, b) => b.week - a.week);
   all.forEach((r, i) => { r.rank = i + 1; });
   const scored = all.filter((r) => r.today != null);
-  return { average: Math.round(scored.reduce((n, r) => n + r.today, 0) / scored.length), rows: all.filter((r, i) => i < 20 || r.me) };
+  // Sem ninguém a jogar hoje não há média.
+  return { average: scored.length ? Math.round(scored.reduce((n, r) => n + r.today, 0) / scored.length) : null, rows: all.filter((r, i) => i < 20 || r.me) };
 }
 
 // A pergunta em curso, sem a resposta.
@@ -41,7 +44,11 @@ module.exports = guard(async (req, res) => {
     if (params.get('v') !== '3') throw httpErr(426, 'update', 'Update Torn Check to play the new lesson.');
     // Sem dados do mercado a aula sai só com o banco de perguntas: o streak nunca fica bloqueado.
     // Cada pedido continua a preparar o que falta.
-    const items = await game.market(db).catch((e) => { console.error('[game] market:', e.code || e.message); return []; });
+    // O script desiste aos 15 s: se os dados demorarem, a aula sai já com o banco.
+    let timer;
+    const items = await Promise.race([game.market(db), new Promise((done) => { timer = setTimeout(done, START_MS, []); })])
+      .catch((e) => { console.error('[game] market:', e.code || e.message); return []; });
+    clearTimeout(timer);
     const qs = game.lesson(items.length >= game.MIN_ITEMS ? items : []);
     l = { day, id: crypto.randomBytes(8).toString('hex'), qs, i: 0, lives: 3, good: 0 };
     await lessons.updateOne({ _id: who.tornId }, { $set: l }, { upsert: true });
