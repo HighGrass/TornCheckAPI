@@ -92,5 +92,6 @@ Atlas privileges to add for the API user:
 
 Permissões Atlas a juntar: `app_missions` e `balance_ledger`: `find`; `app_sales`: `find`, `insert`, `update`.
 
-## Minijogo diário
-`GET /api/game` (lib/game.js) lê `market_snapshots` (o utilizador Atlas precisa de `read`). O `checkin` em `/api/rewards` só é aceite com `&a=` correto.
+
+## Aula diária
+`/api/game`: o utilizador Atlas precisa de `read` em `market_snapshots` e `readWrite` em `app_lessons` e `app_scores`.
