@@ -2,7 +2,7 @@
 // GET  /api/fingerprint?id=ID                -> { item, ideal }
 // GET  /api/fingerprint?view=practice        -> { ideal, deck } (40 itens já com a impressão digital: um pedido chega para 40 cartas)
 // POST /api/fingerprint?mode=practice&a=ID:1,ID:0[&more=1]  -> guarda até 50 respostas de uma vez; more=1 junta um novo `deck`
-// POST /api/fingerprint?mode=manual&v=a,b,…  -> guarda o ideal (13 valores 0-100, pela ordem de KEYS)
+// POST /api/fingerprint?mode=manual&v=a,b,…  -> guarda o ideal (11 valores 0-100, pela ordem de KEYS)
 // POST /api/fingerprint?mode=auto            -> volta a aprender com o que o jogador gostou
 // O treino fica em app_ideals (nunca em app_swipes): o bot não o paga nem o usa na recolha.
 const { guard, send, httpErr } = require('../lib/http');
@@ -10,10 +10,12 @@ const { authenticate, accessOf, limit } = require('../lib/auth');
 const { getDb } = require('../lib/mongo');
 const { deal } = require('../lib/deal');
 
-const KEYS = ['stab', 'roi', 'prof', 'qty', 'inv', 'net', 'gap', 'wall', 'trend', 'fresh', 'sell', 'vtrend', 'src'];
+const KEYS = ['stab', 'roi', 'prof', 'qty', 'inv', 'net', 'gap', 'wall', 'trend', 'sell', 'vtrend'];
+// Age e Source são de uma oferta, não do item. Scripts antigos ainda enviam 13 valores: esses dois saem.
+const OLD_KEYS = [...KEYS.slice(0, 9), 'fresh', ...KEYS.slice(9), 'src'];
 const MIN_LIKES = 5, DECK = 40, MAX_ANSWERS = 50, MEMORY = 300;
 
-const rounded = (v) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Math.round(x)]));
+const rounded = (v) => Object.fromEntries(KEYS.filter((k) => Number.isFinite(v?.[k])).map((k) => [k, Math.round(v[k])]));
 function average(docs) {
   const v = {};
   for (const k of KEYS) {
@@ -43,7 +45,7 @@ function merge(saved, answers) {
 }
 
 async function idealOf(db, tornId, saved) {
-  if (saved?.mode === 'manual') return { mode: 'manual', v: saved.v };
+  if (saved?.mode === 'manual') return { mode: 'manual', v: rounded(saved.v) };
   const rows = await db.collection('app_swipes').find({ tornId, like: true }, { projection: { itemId: 1 } }).toArray();
   const passes = new Set(saved?.passes);
   // Um "não" dado depois no treino anula o "sim" antigo de uma carta paga.
@@ -77,8 +79,9 @@ module.exports = guard(async (req, res) => {
     const mode = q.get('mode');
     if (mode === 'manual') {
       const values = String(q.get('v') || '').split(',').map((x) => (x === '' ? NaN : Number(x)));
-      if (values.length !== KEYS.length || !values.every((x) => x >= 0 && x <= 100)) throw httpErr(400, 'bad_ideal', 'Invalid ideal.');
-      await ideals.updateOne({ _id }, { $set: { mode, v: Object.fromEntries(KEYS.map((k, i) => [k, values[i]])) } }, { upsert: true });
+      const keys = values.length === OLD_KEYS.length ? OLD_KEYS : KEYS;
+      if (values.length !== keys.length || !values.every((x) => x >= 0 && x <= 100)) throw httpErr(400, 'bad_ideal', 'Invalid ideal.');
+      await ideals.updateOne({ _id }, { $set: { mode, v: rounded(Object.fromEntries(keys.map((k, i) => [k, values[i]]))) } }, { upsert: true });
     } else if (mode === 'auto') await ideals.updateOne({ _id }, { $set: { mode } }, { upsert: true });
     else if (mode === 'practice') {
       answers = parseAnswers(q.get('a'));
