@@ -6,12 +6,11 @@
 const crypto = require('crypto');
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, identify, accessOf, limit } = require('../lib/auth');
-const game = require('../lib/game');
 const { readSales } = require('../lib/sales');
 const { getDb } = require('../lib/mongo');
 
 const PER_REWARD = 5;               // igual a PER_REWARD do bot (src/invites/store.js)
-const ACTIONS = ['link', 'claim', 'checkin', 'mission'];
+const ACTIONS = ['link', 'claim', 'checkin', 'mission', 'lesson'];
 const BUSY_MS = 30 * 1000;          // enquanto um pedido está em curso não se cria outro
 const KEEP_MS = 10 * 60 * 1000;     // o bot apaga-os depois disto (índice TTL)
 const DAY_MS = 24 * 3600 * 1000;
@@ -75,9 +74,10 @@ module.exports = guard(async (req, res) => {
     }
     if (action === 'mission' && !/^[a-z_]{1,30}$/.test(mission)) throw httpErr(400, 'bad_action', 'Unknown action.');
     if (!ACTIONS.includes(action)) throw httpErr(400, 'bad_action', 'Unknown action.');
-    if (action === 'checkin') {
-      const p = await game.puzzle();   // sem dados para um desafio, o check-in não fica bloqueado
-      if (p && !game.check(p, params.get('a'))?.passed) throw httpErr(403, 'game_required', 'Finish today\u2019s game first. If you do not see it, update the userscript.');
+    // A streak exige uma resposta hoje; os $25k exigem uma aula ganha. O bot paga.
+    if (action === 'checkin' || action === 'lesson') {
+      const mine = await db.collection('app_scores').findOne({ _id: `${who.tornId}:${dayOf(Date.now())}` });
+      if (!mine || (action === 'lesson' && !mine.won)) throw httpErr(403, 'lesson_required', 'Play today\u2019s lesson first.');
     }
     const cur = await requests.findOne({ _id: who.tornId });
     if (cur && cur.status !== 'done' && Date.now() - new Date(cur.createdAt).getTime() < BUSY_MS) {

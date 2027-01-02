@@ -1,16 +1,66 @@
-// GET /api/game        -> o minijogo de hoje (sem respostas)
-// GET /api/game?a=...  -> o mesmo, mais o resultado dessas respostas
+// GET  /api/game              -> estado de hoje, pergunta atual e ranking
+// POST /api/game?do=start     -> nova aula (as que quiser)
+// POST /api/game?do=answer&a=N
+// As respostas certas ficam no servidor. Escreve em app_lessons e app_scores.
+const crypto = require('crypto');
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
+const { getDb } = require('../lib/mongo');
 const game = require('../lib/game');
+
+async function ranking(db, me, day) {
+  const since = game.dayOf(Date.parse(day) - 6 * 86400000);
+  const rows = await db.collection('app_scores').aggregate([
+    { $match: { day: { $gte: since } } },
+    { $group: { _id: '$tornId', name: { $last: '$name' }, week: { $sum: '$score' }, today: { $sum: { $cond: [{ $eq: ['$day', day] }, '$score', 0] } }, played: { $max: { $eq: ['$day', day] } } } },
+  ]).toArray();
+  const all = [...rows.map((r) => ({ name: r.name || `Player ${r._id}`, today: r.played ? r.today : null, week: r.week, me: r._id === me })), ...game.bots(day)]
+    .sort((a, b) => b.week - a.week);
+  all.forEach((r, i) => { r.rank = i + 1; });
+  const scored = all.filter((r) => r.today != null);
+  return { average: Math.round(scored.reduce((n, r) => n + r.today, 0) / scored.length), rows: all.filter((r, i) => i < 20 || r.me) };
+}
+
+// A pergunta em curso, sem a resposta.
+function open(l) {
+  if (!l || l.i >= l.qs.length || !l.lives) return null;
+  const x = l.qs[l.i];
+  return { i: l.i, total: l.qs.length, lives: l.lives, q: x.q, o: x.o, charts: x.charts ? x.s.map((s) => ({ n: s.n, h: s.h })) : null };
+}
 
 module.exports = guard(async (req, res) => {
   const who = await authenticate(req);
-  limit(`game:${who.tornId}`, 60);
+  limit(`game:${who.tornId}`, 90);
   if (!(await accessOf(who.tornId))) throw httpErr(403, 'not_linked', 'Link your Torn ID in the Discord server with /link first.');
-  const p = await game.puzzle();
-  const a = new URL(req.url, 'http://x').searchParams.get('a');
-  const result = p && a ? game.check(p, a) : null;
-  if (p && a && !result) throw httpErr(400, 'bad_answer', 'Invalid answer.');
-  send(res, 200, { ...game.view(p), result, token: who.token, tokenExp: who.tokenExp });
-});
+  const db = await getDb(), day = game.dayOf(), lessons = db.collection('app_lessons'), scores = db.collection('app_scores');
+  const sid = `${who.tornId}:${day}`, params = new URL(req.url, 'http://x').searchParams;
+  let l = await lessons.findOne({ _id: who.tornId, day }), result = null;
+
+  if (req.method === 'POST' && params.get('do') === 'start') {
+    const qs = game.lesson(await game.market(db).then((items) => (items.length >= 20 ? items : [])));
+    if (!qs) throw httpErr(503, 'no_data', 'Today\u2019s lesson is not ready yet.');
+    l = { day, id: crypto.randomBytes(8).toString('hex'), qs, i: 0, lives: 3, good: 0 };
+    await lessons.updateOne({ _id: who.tornId }, { $set: l }, { upsert: true });
+  } else if (req.method === 'POST') {
+    const q = open(l), a = Number(params.get('a'));
+    if (params.get('do') !== 'answer' || !q || !Number.isInteger(a) || a < 0 || a >= q.o.length) throw httpErr(400, 'bad_answer', 'Start a new lesson.');
+    const x = l.qs[l.i], ok = a === x.w;
+    const done = await lessons.updateOne({ _id: who.tornId, id: l.id, i: l.i }, { $inc: { i: 1, good: ok ? 1 : 0, lives: ok ? 0 : -1 } });
+    if (!done.modifiedCount) throw httpErr(409, 'busy', 'Already answered.');
+    l.i += 1; l.good += ok ? 1 : 0; l.lives -= ok ? 0 : 1;
+    result = { ok, a, w: x.w, items: x.s };
+    // A pontuação do dia é a da primeira aula; vencer pode ser em qualquer uma.
+    await scores.updateOne({ _id: sid }, { $setOnInsert: { tornId: who.tornId, day, lesson: l.id, won: false }, $set: { name: who.name } }, { upsert: true });
+    await scores.updateOne({ _id: sid, lesson: l.id }, { $set: { score: Math.round((l.good / game.ROUNDS) * 100) } });
+    if (l.i === l.qs.length && l.lives > 0) await scores.updateOne({ _id: sid }, { $set: { won: true } });
+  }
+
+  const mine = await scores.findOne({ _id: sid });
+  const profile = await db.collection('balance_profiles').findOne({ tornId: who.tornId });
+  const paid = !!(profile && await db.collection('app_missions').findOne({ _id: `${profile._id}:lesson:${day}` }));
+  send(res, 200, {
+    day, question: open(l), result, good: l?.good || 0, lives: l?.lives ?? 3,
+    played: !!mine, score: mine?.score ?? null, won: !!mine?.won, paid,
+    ranking: await ranking(db, who.tornId, day), token: who.token, tokenExp: who.tokenExp,
+  });
+}, ['GET', 'POST']);
