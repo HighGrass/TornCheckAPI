@@ -97,3 +97,12 @@ Permissões Atlas a juntar: `app_missions` e `balance_ledger`: `find`; `app_sale
 `/api/game`: o utilizador Atlas precisa de `read` em `market_snapshots` e `readWrite` em `app_lessons` e `app_scores`.
 
 As perguntas só usam itens com vendas observadas nos últimos 7 dias. Precisa também de `read` em `market_sales` e `market_latest` (já usadas por `/api/item`).
+
+
+## Picks pagos e algoritmo
+- `GET|POST /api/swipe`: 10 cartas pagas por cada 24 h (a contar da primeira resposta da ronda). `waitMs` diz quando há mais.
+- `GET /api/fingerprint?view=practice` e `POST ?mode=practice&a=ID:1,ID:0&more=1`: treino sem limite e sem pagamento. Um pedido traz 40 cartas; as respostas vão em grupos.
+
+Permissões Atlas: `app_swipe_config`, `app_swipe_pool`, `app_fingerprints`: `find`; `app_swipes`: `find`, `insert`; `app_swipe_decks`, `app_ideals`: `find`, `insert`, `update`.
+
+O bot tem de pagar no máximo 10 respostas por `day` (`PER_DAY = 10` em `src/interest/rules.js`).
