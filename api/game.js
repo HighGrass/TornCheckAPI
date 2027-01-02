@@ -1,6 +1,6 @@
 // GET  /api/game              -> estado de hoje, pergunta atual e ranking
-// POST /api/game?do=start     -> nova aula (as que quiser); &book=1 se o script desenha walls
-// POST /api/game?do=answer&a=N
+// POST /api/game?do=start     -> nova aula (as que quiser); v=3 obrigatório (puzzles de ordenar)
+// POST /api/game?do=answer&a=N   (nas de ordenar: a=2,0,1)
 // As respostas certas ficam no servidor. Escreve em app_lessons e app_scores.
 const crypto = require('crypto');
 const { guard, send, httpErr } = require('../lib/http');
@@ -26,7 +26,7 @@ function open(l) {
   if (!l || l.i >= l.qs.length || !l.lives) return null;
   const x = l.qs[l.i];
   return { i: l.i, total: l.qs.length, lives: l.lives, q: x.q, o: x.o, charts: x.charts ? x.s.map((s) => ({ n: s.n, h: s.h })) : null,
-    book: x.book || null };
+    book: x.book || null, type: x.type || 'choice', hint: x.hint || null, d: x.d || null };
 }
 
 module.exports = guard(async (req, res) => {
@@ -38,6 +38,7 @@ module.exports = guard(async (req, res) => {
   let l = await lessons.findOne({ _id: who.tornId, day }), result = null;
 
   if (req.method === 'POST' && params.get('do') === 'start') {
+    if (params.get('v') !== '3') throw httpErr(426, 'update', 'Update Torn Check to play the new lesson.');
     let items;
     try { items = await game.market(db); } catch (e) {
       if (e.status) throw e;
@@ -45,18 +46,21 @@ module.exports = guard(async (req, res) => {
       console.error('[game] market:', e);
       throw httpErr(503, 'market_error', `Lesson data failed (${e.codeName || e.name}). Try again.`);
     }
-    const qs = game.lesson(items.length >= game.MIN_ITEMS ? items : [], params.get('book') === '1');
+    const qs = game.lesson(items.length >= game.MIN_ITEMS ? items : []);
     if (!qs) throw httpErr(503, 'no_data', 'Today\u2019s lesson is not ready yet.');
     l = { day, id: crypto.randomBytes(8).toString('hex'), qs, i: 0, lives: 3, good: 0 };
     await lessons.updateOne({ _id: who.tornId }, { $set: l }, { upsert: true });
   } else if (req.method === 'POST') {
-    const q = open(l), a = Number(params.get('a'));
-    if (params.get('do') !== 'answer' || !q || !Number.isInteger(a) || a < 0 || a >= q.o.length) throw httpErr(400, 'bad_answer', 'Start a new lesson.');
-    const x = l.qs[l.i], ok = a === x.w;
+    const q = open(l), picks = String(params.get('a') ?? '').split(',').map(Number);
+    const valid = q && picks.length === (q.type === 'order' ? q.o.length : 1) && new Set(picks).size === picks.length
+      && picks.every((n) => Number.isInteger(n) && n >= 0 && n < q.o.length);
+    if (params.get('do') !== 'answer' || !valid) throw httpErr(400, 'bad_answer', 'Start a new lesson.');
+    const x = l.qs[l.i], ok = picks.join() === [x.w].flat().join();
+    const a = x.type === 'order' ? picks : picks[0];
     const done = await lessons.updateOne({ _id: who.tornId, id: l.id, i: l.i }, { $inc: { i: 1, good: ok ? 1 : 0, lives: ok ? 0 : -1 } });
     if (!done.modifiedCount) throw httpErr(409, 'busy', 'Already answered.');
     l.i += 1; l.good += ok ? 1 : 0; l.lives -= ok ? 0 : 1;
-    result = { ok, a, w: x.w, items: x.s, why: x.why || null, wall: x.wall || null };
+    result = { ok, a, w: x.w, items: x.s, why: x.why || null, wall: x.wall || null, v: x.v || null };
     // A pontuação do dia é a da primeira aula; vencer pode ser em qualquer uma.
     await scores.updateOne({ _id: sid }, { $setOnInsert: { tornId: who.tornId, day, lesson: l.id, won: false }, $set: { name: who.name } }, { upsert: true });
     await scores.updateOne({ _id: sid, lesson: l.id }, { $set: { score: Math.round((l.good / game.ROUNDS) * 100) } });
