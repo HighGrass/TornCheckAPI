@@ -109,3 +109,6 @@ O bot tem de pagar no máximo 10 respostas por `day` (`PER_DAY = 10` em `src/int
 
 ### Perfil de preferências
 `ideal.v` diz, por traço (`lib/profile.js`), para que lado o jogador puxa (-100 a +100), comparando o que aceitou com o que recusou.
+
+### Dados guardados por jogador
+Um documento em `app_ideals` (`lib/store.js`): respostas em 2 bytes cada (máx. 300, ~600 bytes), perfil manual em 9 bytes, definições só se mudadas.
