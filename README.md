@@ -91,3 +91,6 @@ Atlas privileges to add for the API user:
 `POST ?do=sales` com o header `x-torn-key` lê o log de vendas da semana (a key não é guardada).
 
 Permissões Atlas a juntar: `app_missions` e `balance_ledger`: `find`; `app_sales`: `find`, `insert`, `update`.
+
+## Minijogo diário
+`GET /api/game` (lib/game.js) lê `market_snapshots` (o utilizador Atlas precisa de `read`). O `checkin` em `/api/rewards` só é aceite com `&a=` correto.
