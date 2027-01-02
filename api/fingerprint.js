@@ -1,6 +1,7 @@
 // Perfil de preferências do jogador ("impressão digital"), onde cada item fica no mercado, e o treino sem limite.
 // GET  /api/fingerprint                      -> { ideal }   (ideal.v: por traço, -100 a +100; ver lib/profile.js)
 // GET  /api/fingerprint?id=ID                -> { item: { p }, ideal }   (p: percentil 0-100 por traço)
+// GET  /api/fingerprint?ids=ID,ID,…          -> { items: { ID: p }, ideal } (até 60 itens num pedido, para ordenar ofertas)
 // GET  /api/fingerprint?view=practice        -> { ideal, deck } (40 itens: um pedido chega para 40 cartas)
 // POST /api/fingerprint?mode=practice&a=ID:1,ID:0[&more=1]  -> guarda até 50 respostas de uma vez; more=1 junta um novo `deck`
 // POST /api/fingerprint?mode=manual&v=a,b,…  -> guarda o perfil (9 valores -100 a 100, pela ordem de TRAITS)
@@ -93,6 +94,14 @@ module.exports = guard(async (req, res) => {
   if (Number.isSafeInteger(id) && id > 0) {
     const doc = await db.collection('app_fingerprints').findOne({ _id: id });
     if (doc) body.item = { p: market.of(market.pool.find((x) => x.id === id), doc), n: doc.n, days: (doc.at - doc.first) / 86400000 };
+  }
+  const ids = String(q.get('ids') || '').split(',').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 60);
+  if (ids.length) {
+    // Itens do pool já estão em memória; os outros (ex.: do scan) são lidos numa só consulta.
+    const extra = ids.filter((n) => !market.items.has(n));
+    const docs = extra.length ? await db.collection('app_fingerprints').find({ _id: { $in: extra } }, { projection: { v: 1 } }).toArray() : [];
+    const more = new Map(docs.map((d) => [d._id, market.of(null, d)]));
+    body.items = Object.fromEntries(ids.map((n) => [n, market.items.get(n) || more.get(n)]).filter(([, p]) => p && Object.keys(p).length));
   }
   if (wantsDeck) body.deck = practiceDeck(market, saved, new Set(answers.keys()));
   send(res, 200, body);
