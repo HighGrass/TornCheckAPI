@@ -36,15 +36,18 @@ async function missionsOf(db, userId, tornId) {
     db.collection('app_streaks').findOne({ _id: userId }),
     db.collection('app_sales').findOne({ _id: tornId }),
   ]);
-  const ledger = (type) => db.collection('balance_ledger').find({ discordId: userId, type, at: { $gte: week } }).toArray();
+  const ledger = (type, from) => db.collection('balance_ledger').find({ discordId: userId, type, at: { $gte: from } }).toArray();
   return Promise.all(config.missions.map(async (m) => {
     const start = m.period === 'day' ? day : week, key = start.toISOString().slice(0, 10);
     let value = 0, buyers = 0;
     if (m.metric === 'invites') value = await db.collection('invites').countDocuments({ inviterId: userId, status: 'counted', countedAt: { $gte: start } });
     else if (m.metric === 'checkins') value = (streakDoc?.days || []).filter((d) => d >= key).length;
-    else if (m.metric === 'sales') { const p = sales?.[m.period]; if (p?.key === key) ({ total: value, buyers } = p); }
-    else if (m.metric === 'deposits') value = (await ledger('deposit')).reduce((a, x) => a + x.amount, 0);
-    else value = (await ledger('purchase')).length;
+    else if (m.metric === 'sales' || m.metric === 'buyers') {
+      const p = sales?.[m.period];
+      if (p?.key === key) { buyers = p.buyers; value = m.metric === 'buyers' ? p.buyers : p.total; }
+    }
+    else if (m.metric === 'deposits') value = (await ledger('deposit', start)).reduce((a, x) => a + x.amount, 0);
+    else value = (await ledger('purchase', start)).length;
     const claimed = !!(await db.collection('app_missions').findOne({ _id: `${userId}:${m.id}:${key}` }));
     return { ...m, value, buyers, claimed, done: value >= m.target && buyers >= m.minBuyers };
   }));
