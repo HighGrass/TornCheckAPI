@@ -95,3 +95,5 @@ Permissões Atlas a juntar: `app_missions` e `balance_ledger`: `find`; `app_sale
 
 ## Aula diária
 `/api/game`: o utilizador Atlas precisa de `read` em `market_snapshots` e `readWrite` em `app_lessons` e `app_scores`.
+
+As perguntas só usam itens com vendas observadas nos últimos 7 dias. Precisa também de `read` em `market_sales` e `market_latest` (já usadas por `/api/item`).

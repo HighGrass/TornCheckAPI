@@ -1,5 +1,5 @@
 // GET  /api/game              -> estado de hoje, pergunta atual e ranking
-// POST /api/game?do=start     -> nova aula (as que quiser)
+// POST /api/game?do=start     -> nova aula (as que quiser); &book=1 se o script desenha walls
 // POST /api/game?do=answer&a=N
 // As respostas certas ficam no servidor. Escreve em app_lessons e app_scores.
 const crypto = require('crypto');
@@ -25,7 +25,8 @@ async function ranking(db, me, day) {
 function open(l) {
   if (!l || l.i >= l.qs.length || !l.lives) return null;
   const x = l.qs[l.i];
-  return { i: l.i, total: l.qs.length, lives: l.lives, q: x.q, o: x.o, charts: x.charts ? x.s.map((s) => ({ n: s.n, h: s.h })) : null };
+  return { i: l.i, total: l.qs.length, lives: l.lives, q: x.q, o: x.o, charts: x.charts ? x.s.map((s) => ({ n: s.n, h: s.h })) : null,
+    book: x.book || null };
 }
 
 module.exports = guard(async (req, res) => {
@@ -37,7 +38,7 @@ module.exports = guard(async (req, res) => {
   let l = await lessons.findOne({ _id: who.tornId, day }), result = null;
 
   if (req.method === 'POST' && params.get('do') === 'start') {
-    const qs = game.lesson(await game.market(db).then((items) => (items.length >= 20 ? items : [])));
+    const qs = game.lesson(await game.market(db).then((items) => (items.length >= game.MIN_ITEMS ? items : [])), params.get('book') === '1');
     if (!qs) throw httpErr(503, 'no_data', 'Today\u2019s lesson is not ready yet.');
     l = { day, id: crypto.randomBytes(8).toString('hex'), qs, i: 0, lives: 3, good: 0 };
     await lessons.updateOne({ _id: who.tornId }, { $set: l }, { upsert: true });
@@ -48,7 +49,7 @@ module.exports = guard(async (req, res) => {
     const done = await lessons.updateOne({ _id: who.tornId, id: l.id, i: l.i }, { $inc: { i: 1, good: ok ? 1 : 0, lives: ok ? 0 : -1 } });
     if (!done.modifiedCount) throw httpErr(409, 'busy', 'Already answered.');
     l.i += 1; l.good += ok ? 1 : 0; l.lives -= ok ? 0 : 1;
-    result = { ok, a, w: x.w, items: x.s };
+    result = { ok, a, w: x.w, items: x.s, why: x.why || null, wall: x.wall || null };
     // A pontuação do dia é a da primeira aula; vencer pode ser em qualquer uma.
     await scores.updateOne({ _id: sid }, { $setOnInsert: { tornId: who.tornId, day, lesson: l.id, won: false }, $set: { name: who.name } }, { upsert: true });
     await scores.updateOne({ _id: sid, lesson: l.id }, { $set: { score: Math.round((l.good / game.ROUNDS) * 100) } });
