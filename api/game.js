@@ -39,15 +39,10 @@ module.exports = guard(async (req, res) => {
 
   if (req.method === 'POST' && params.get('do') === 'start') {
     if (params.get('v') !== '3') throw httpErr(426, 'update', 'Update Torn Check to play the new lesson.');
-    let items;
-    try { items = await game.market(db); } catch (e) {
-      if (e.status) throw e;
-      // Só o tipo do erro sai para o ecrã; o detalhe fica no log da Vercel.
-      console.error('[game] market:', e);
-      throw httpErr(503, 'market_error', `Lesson data failed (${e.codeName || e.name}). Try again.`);
-    }
+    // Sem dados do mercado a aula sai só com o banco de perguntas: o streak nunca fica bloqueado.
+    // Cada pedido continua a preparar o que falta.
+    const items = await game.market(db).catch((e) => { console.error('[game] market:', e.code || e.message); return []; });
     const qs = game.lesson(items.length >= game.MIN_ITEMS ? items : []);
-    if (!qs) throw httpErr(503, 'no_data', 'Today\u2019s lesson is not ready yet.');
     l = { day, id: crypto.randomBytes(8).toString('hex'), qs, i: 0, lives: 3, good: 0 };
     await lessons.updateOne({ _id: who.tornId }, { $set: l }, { upsert: true });
   } else if (req.method === 'POST') {
