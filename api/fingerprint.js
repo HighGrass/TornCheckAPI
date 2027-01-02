@@ -1,28 +1,28 @@
-// Impressão digital de um item, o ideal de cada jogador e o treino sem limite (sem pagamento).
-// GET  /api/fingerprint?id=ID                -> { item, ideal }
-// GET  /api/fingerprint?view=practice        -> { ideal, deck } (40 itens já com a impressão digital: um pedido chega para 40 cartas)
+// Perfil de preferências do jogador ("impressão digital"), onde cada item fica no mercado, e o treino sem limite.
+// GET  /api/fingerprint                      -> { ideal }   (ideal.v: por traço, -100 a +100; ver lib/profile.js)
+// GET  /api/fingerprint?id=ID                -> { item: { p }, ideal }   (p: percentil 0-100 por traço)
+// GET  /api/fingerprint?view=practice        -> { ideal, deck } (40 itens: um pedido chega para 40 cartas)
 // POST /api/fingerprint?mode=practice&a=ID:1,ID:0[&more=1]  -> guarda até 50 respostas de uma vez; more=1 junta um novo `deck`
-// POST /api/fingerprint?mode=manual&v=a,b,…  -> guarda o ideal (11 valores 0-100, pela ordem de KEYS)
-// POST /api/fingerprint?mode=auto            -> volta a aprender com o que o jogador gostou
+// POST /api/fingerprint?mode=manual&v=a,b,…  -> guarda o perfil (9 valores -100 a 100, pela ordem de TRAITS)
+// POST /api/fingerprint?mode=auto            -> volta a aprender com as respostas
 // O treino fica em app_ideals (nunca em app_swipes): o bot não o paga nem o usa na recolha.
 const { guard, send, httpErr } = require('../lib/http');
 const { authenticate, accessOf, limit } = require('../lib/auth');
 const { getDb } = require('../lib/mongo');
 const { deal } = require('../lib/deal');
+const profile = require('../lib/profile');
 
-const KEYS = ['stab', 'roi', 'prof', 'qty', 'inv', 'net', 'gap', 'wall', 'trend', 'sell', 'vtrend'];
-// Age e Source são de uma oferta, não do item. Scripts antigos ainda enviam 13 valores: esses dois saem.
-const OLD_KEYS = [...KEYS.slice(0, 9), 'fresh', ...KEYS.slice(9), 'src'];
-const MIN_LIKES = 5, DECK = 40, MAX_ANSWERS = 50, MEMORY = 300;
+const DECK = 40, MAX_ANSWERS = 50, MEMORY = 300, CACHE_MS = 5 * 60 * 1000;
 
-const rounded = (v) => Object.fromEntries(KEYS.filter((k) => Number.isFinite(v?.[k])).map((k) => [k, Math.round(v[k])]));
-function average(docs) {
-  const v = {};
-  for (const k of KEYS) {
-    const xs = docs.map((d) => d.v?.[k]).filter(Number.isFinite);
-    if (xs.length) v[k] = Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
-  }
-  return v;
+// O mercado (pool + percentis) é o mesmo para todos: fica em memória uns minutos.
+async function marketOf(db) {
+  const c = global.__tmcMarket;
+  if (c && c.db === db && Date.now() - c.t < CACHE_MS) return c;
+  const pool = (await db.collection('app_swipe_pool').findOne({ _id: 'pool' }))?.items || [];
+  const prints = pool.length ? await db.collection('app_fingerprints').find({ _id: { $in: pool.map((x) => x.id) } }, { projection: { v: 1 } }).toArray() : [];
+  const fresh = { db, t: Date.now(), pool, ...profile.market(pool, prints) };
+  if (pool.length) global.__tmcMarket = fresh;
+  return fresh;
 }
 
 // "12:1,15:0" -> Map(id -> gostou). A última resposta de cada item ganha.
@@ -44,27 +44,25 @@ function merge(saved, answers) {
   return { likes: [...keep(saved?.likes), ...pick(true)].slice(-MEMORY), passes: [...keep(saved?.passes), ...pick(false)].slice(-MEMORY) };
 }
 
-async function idealOf(db, tornId, saved) {
-  if (saved?.mode === 'manual') return { mode: 'manual', v: rounded(saved.v) };
-  const rows = await db.collection('app_swipes').find({ tornId, like: true }, { projection: { itemId: 1 } }).toArray();
-  const passes = new Set(saved?.passes);
-  // Um "não" dado depois no treino anula o "sim" antigo de uma carta paga.
-  const ids = [...new Set([...rows.map((r) => r.itemId).filter((id) => !passes.has(id)), ...(saved?.likes || [])])];
-  const liked = ids.length >= MIN_LIKES ? await db.collection('app_fingerprints').find({ _id: { $in: ids } }).toArray() : [];
-  return { mode: 'auto', v: liked.length >= MIN_LIKES ? average(liked) : null, likes: ids.length, need: MIN_LIKES };
+async function idealOf(db, market, tornId, saved) {
+  if (saved?.mode === 'manual' && saved.lean) return { mode: 'manual', v: saved.lean };
+  const rows = await db.collection('app_swipes').find({ tornId }, { projection: { itemId: 1, like: 1 } }).toArray();
+  const votes = new Map(rows.map((r) => [r.itemId, !!r.like]));
+  // O que o jogador disse no treino é mais recente do que uma carta paga antiga.
+  for (const id of saved?.passes || []) votes.set(id, false);
+  for (const id of saved?.likes || []) votes.set(id, true);
+  const side = (like) => [...votes].filter(([id, v]) => v === like && market.items.has(id)).map(([id]) => market.items.get(id));
+  const likes = side(true), passes = side(false);
+  return { mode: 'auto', v: profile.learn(likes, passes), likes: likes.length, answers: likes.length + passes.length, needLikes: profile.MIN_LIKES, need: profile.MIN_ANSWERS };
 }
 
 // Itens ainda sem resposta no treino; quando acabam, recomeça com todos (o treino não tem fim).
-async function practiceDeck(db, saved, skip) {
-  const pool = (await db.collection('app_swipe_pool').findOne({ _id: 'pool' }))?.items;
-  if (!pool?.length) throw httpErr(503, 'no_items', 'Items are not ready yet. Try again in a few minutes.');
+function practiceDeck(market, saved, skip) {
+  if (!market.pool.length) throw httpErr(503, 'no_items', 'Items are not ready yet. Try again in a few minutes.');
   const seen = new Set([...(saved?.likes || []), ...(saved?.passes || [])]);
-  let free = pool.filter((x) => !seen.has(x.id) && !skip.has(x.id));
-  if (free.length < DECK) free = pool.filter((x) => !skip.has(x.id));
-  const cards = deal(free, DECK);
-  const prints = await db.collection('app_fingerprints').find({ _id: { $in: cards.map((c) => c.id) } }, { projection: { v: 1 } }).toArray();
-  const by = new Map(prints.map((d) => [d._id, rounded(d.v)]));
-  return cards.map((c) => ({ id: c.id, name: c.name, type: c.type || null, price: c.price, sold: c.sold ?? null, v: by.get(c.id) || null }));
+  let free = market.pool.filter((x) => !seen.has(x.id) && !skip.has(x.id));
+  if (free.length < DECK) free = market.pool.filter((x) => !skip.has(x.id));
+  return deal(free, DECK).map((c) => ({ id: c.id, name: c.name, type: c.type || null, price: c.price, sold: c.sold ?? null, p: market.items.get(c.id) }));
 }
 
 module.exports = guard(async (req, res) => {
@@ -79,9 +77,8 @@ module.exports = guard(async (req, res) => {
     const mode = q.get('mode');
     if (mode === 'manual') {
       const values = String(q.get('v') || '').split(',').map((x) => (x === '' ? NaN : Number(x)));
-      const keys = values.length === OLD_KEYS.length ? OLD_KEYS : KEYS;
-      if (values.length !== keys.length || !values.every((x) => x >= 0 && x <= 100)) throw httpErr(400, 'bad_ideal', 'Invalid ideal.');
-      await ideals.updateOne({ _id }, { $set: { mode, v: rounded(Object.fromEntries(keys.map((k, i) => [k, values[i]]))) } }, { upsert: true });
+      if (values.length !== profile.TRAITS.length || !values.every((x) => x >= -100 && x <= 100)) throw httpErr(400, 'bad_ideal', 'Update Torn Check to edit your profile.');
+      await ideals.updateOne({ _id }, { $set: { mode, lean: Object.fromEntries(profile.TRAITS.map((k, i) => [k, values[i]])) } }, { upsert: true });
     } else if (mode === 'auto') await ideals.updateOne({ _id }, { $set: { mode } }, { upsert: true });
     else if (mode === 'practice') {
       answers = parseAnswers(q.get('a'));
@@ -90,14 +87,14 @@ module.exports = guard(async (req, res) => {
     } else throw httpErr(400, 'bad_mode', 'Invalid mode.');
   }
 
-  const saved = await ideals.findOne({ _id });
-  const body = { item: null, ideal: await idealOf(db, who.tornId, saved), token: who.token, tokenExp: who.tokenExp };
+  const saved = await ideals.findOne({ _id }), market = await marketOf(db);
+  const body = { item: null, ideal: await idealOf(db, market, who.tornId, saved), token: who.token, tokenExp: who.tokenExp };
   const id = Number(q.get('id'));
   if (Number.isSafeInteger(id) && id > 0) {
     const doc = await db.collection('app_fingerprints').findOne({ _id: id });
-    if (doc) body.item = { v: rounded(doc.v), n: doc.n, days: (doc.at - doc.first) / 86400000 };
+    if (doc) body.item = { p: market.of(market.pool.find((x) => x.id === id), doc), n: doc.n, days: (doc.at - doc.first) / 86400000 };
   }
-  if (wantsDeck) body.deck = await practiceDeck(db, saved, new Set(answers.keys()));
+  if (wantsDeck) body.deck = practiceDeck(market, saved, new Set(answers.keys()));
   send(res, 200, body);
 }, ['GET', 'POST']);
 

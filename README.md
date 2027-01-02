@@ -106,3 +106,6 @@ As perguntas só usam itens com vendas observadas nos últimos 7 dias. Precisa t
 Permissões Atlas: `app_swipe_config`, `app_swipe_pool`, `app_fingerprints`: `find`; `app_swipes`: `find`, `insert`; `app_swipe_decks`, `app_ideals`: `find`, `insert`, `update`.
 
 O bot tem de pagar no máximo 10 respostas por `day` (`PER_DAY = 10` em `src/interest/rules.js`).
+
+### Perfil de preferências
+`ideal.v` diz, por traço (`lib/profile.js`), para que lado o jogador puxa (-100 a +100), comparando o que aceitou com o que recusou.
