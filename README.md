@@ -73,3 +73,14 @@ Atlas privileges to add for the API user, on the scan bot's database:
 
 `/order` only records a pending order in `app_orders`; the main bot confirms it by Discord DM and charges.
 It needs **find, insert and update** on `app_orders`, and `ORDERS_ENABLED=1` (set it only after the bot is updated).
+
+
+## `GET /api/rewards` and `POST /api/rewards?do=link|claim|checkin` — invite friends and daily streak
+
+5 verified invites = 1 month of Prime. The API reads the progress and records the request in `app_invites`;
+the main bot creates the invite link and grants the Prime (`src/invites/requests.js`).
+
+Atlas privileges to add for the API user:
+
+- `invite_stats`, `invites`, `invite_links`, `balance_profiles`, `app_streaks`: `find`
+- `app_invites`: `find`, `insert`, `update`
